@@ -56,7 +56,7 @@ Lints, unit tests, and dependency-audits a CDK Python project, then runs `cdk sy
 | Input | Required | Default | Description |
 |-------|----------|---------|-------------|
 | `aws-region` | no | `us-east-1` | AWS region |
-| `cdk-version` | no | `2.1106.1` | CDK CLI version |
+| `cdk-version` | no | `2.1149.0` | CDK CLI version |
 | `require-aws` | no | `true` | Fail when no `AWS_ROLE_ARN` is available. Set `false` only for repos with no AWS access; synth/diff/Nag/Access Analyzer are then skipped |
 | `smoke-test-url` | no | `""` | Unused — accepted for interface parity with deploy |
 
@@ -69,7 +69,7 @@ jobs:
     secrets: inherit
     with:
       aws-region: us-east-1          # optional
-      cdk-version: "2.1106.1"        # optional
+      cdk-version: "2.1149.0"        # optional
 ```
 
 ---
@@ -83,7 +83,7 @@ Deploys a CDK Python project to the `production` environment with `--require-app
 | Input | Required | Default | Description |
 |-------|----------|---------|-------------|
 | `aws-region` | no | `us-east-1` | AWS region |
-| `cdk-version` | no | `2.1106.1` | CDK CLI version |
+| `cdk-version` | no | `2.1149.0` | CDK CLI version |
 | `smoke-test-url` | no | `""` | URL to curl after deploy |
 
 **Usage**
@@ -112,7 +112,7 @@ PR check for a monorepo with a frontend (npm) and a CDK infra directory. Lints a
 | `frontend-dir` | **yes** | — | Path to dir containing `package.json` |
 | `infra-dir` | **yes** | — | Path to dir containing `app.py` |
 | `aws-region` | no | `us-east-1` | AWS region |
-| `cdk-version` | no | `2.1106.1` | CDK CLI version |
+| `cdk-version` | no | `2.1149.0` | CDK CLI version |
 | `skip-frontend-tests` | no | `false` | Skip `npm run test` (for repos without tests) |
 
 **Usage**
@@ -141,7 +141,7 @@ Builds the frontend with `npm run build`, then deploys CDK to the `production` e
 | `frontend-dir` | **yes** | — | Path to dir containing `package.json` |
 | `infra-dir` | **yes** | — | Path to dir containing `app.py` |
 | `aws-region` | no | `us-east-1` | AWS region |
-| `cdk-version` | no | `2.1106.1` | CDK CLI version |
+| `cdk-version` | no | `2.1149.0` | CDK CLI version |
 | `smoke-test-url` | no | `""` | URL to curl after deploy |
 
 **Usage**
@@ -400,7 +400,7 @@ Installs Python 3.12, Node 22, a pinned CDK CLI version globally, and Python dep
 
 | Input | Required | Default | Description |
 |-------|----------|---------|-------------|
-| `cdk-version` | no | `2.1106.1` | CDK CLI npm version |
+| `cdk-version` | no | `2.1149.0` | CDK CLI npm version |
 | `requirements-path` | no | `requirements.txt` | Path to `requirements.txt` relative to repo root |
 
 **Usage**
@@ -408,7 +408,7 @@ Installs Python 3.12, Node 22, a pinned CDK CLI version globally, and Python dep
 ```yaml
 - uses: Specter099/.github/.github/actions/setup-cdk@main
   with:
-    cdk-version: "2.1106.1"
+    cdk-version: "2.1149.0"
     requirements-path: infra/requirements.txt
 ```
 
