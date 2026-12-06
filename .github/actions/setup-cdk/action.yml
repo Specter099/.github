@@ -39,7 +39,10 @@ runs:
       env:
         INPUT_VER: ${{ inputs.cdk-version }}
       run: |
-        VER="${INPUT_VER:-2.1106.1}"
+        # Keep this at a recent CLI. The CLI reads older cloud assemblies,
+        # but not newer ones: an aws-cdk-lib newer than the CLI fails synth
+        # with "Cloud assembly schema version mismatch".
+        VER="${INPUT_VER:-2.1149.0}"
         echo "version=$VER" >> "$GITHUB_OUTPUT"
 
     - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
