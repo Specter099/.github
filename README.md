@@ -25,7 +25,9 @@ Reusable workflows and composite actions for CDK projects.
 
 ## Saving CI minutes
 
-The reusable **check** workflows (`cdk-review`, `static-site-review`, `python-ci`, `gitleaks`, `validate-bucket-names`, `access-analyzer-check`) skip Dependabot PRs on the job (`if: ${{ github.actor != 'dependabot[bot]' }}`). A skipped required status check is treated as passing, so merge is not blocked. Deploy and backup workflows are not skipped — those run after merge.
+`cdk-review`, `static-site-review` and `python-ci` run on Dependabot's dependency bumps (pip, npm and so on) and skip only its GitHub Actions bumps (`dependabot/github_actions/` branches), which change SHA pins and no application code. Dependabot runs never get the AWS role, so synth, diff, CDK Nag and Access Analyzer are skipped for them, even with `require-aws: true`: check those before merging a CDK bump. `gitleaks`, `validate-bucket-names` and `access-analyzer-check` skip every Dependabot PR.
+
+A skipped required status check is treated as passing, so a skipped PR looks the same as a tested one. Deploy and backup workflows are not skipped — those run after merge.
 
 Reusable `workflow_call` targets cannot filter paths. Add this to every caller PR workflow so docs-only PRs don't pay for synth, npm, or Access Analyzer:
 
@@ -39,7 +41,7 @@ on:
       - "LICENSE"
 ```
 
-`scripts/check_workflow_invariants.py` enforces both conventions when run against a caller (`WF015` skip-Dependabot, `WF016` paths-ignore). `self-test.yml` in this repo already has both.
+`scripts/check_workflow_invariants.py` enforces both conventions when run against a caller (`WF015` a Dependabot condition on each check job, `WF016` paths-ignore). `self-test.yml` in this repo already has both.
 
 Static-site repos that bundle arm64 Docker/Lambda assets must pass `enable-docker-bundling: true` to `static-site-deploy`; the default is `false` so pure S3/CloudFront sites skip QEMU/Buildx setup.
 

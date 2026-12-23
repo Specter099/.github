@@ -77,7 +77,7 @@ CHECKS: dict[str, tuple[str, str]] = {
     ),
     "WF015": (
         "warn",
-        "PR-check workflows must skip Dependabot so bot PRs don't burn minutes",
+        "PR-check workflows must skip Dependabot's no-op bumps to save minutes",
     ),
     "WF016": (
         "warn",
@@ -531,8 +531,10 @@ def check_unused_inputs(src: Source) -> list[Finding]:
 
 
 def check_skip_dependabot(src: Source) -> list[Finding]:
-    """WF015 — Dependabot PRs (SHA pins, lockfile bumps) should not consume
-    billed runner minutes. A skipped required check is treated as passing.
+    """WF015 — Dependabot PRs that a check cannot learn from should not consume
+    billed runner minutes. A skipped required check is treated as passing, so
+    jobs that test code must skip only `dependabot/github_actions/` branches,
+    never pip or npm bumps.
 
     Jobs that only `uses:` a reusable workflow are the caller's wrapper —
     the callee owns the skip, so they are left alone (same shape as WF001).

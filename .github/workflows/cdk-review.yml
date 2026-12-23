@@ -70,9 +70,12 @@ on:
 jobs:
   review:
     name: Synth & Diff
-    # Skip Dependabot PRs (typically SHA-pin bumps). A skipped required
-    # check is treated as passing by branch protection.
-    if: ${{ github.actor != 'dependabot[bot]' }}
+    # Skip only Dependabot's GitHub Actions bumps: they rewrite SHA pins and
+    # change nothing these checks cover. pip/npm bumps must run, because a
+    # skipped required check is treated as passing by branch protection.
+    if: >-
+      ${{ github.actor != 'dependabot[bot]' ||
+      !startsWith(github.head_ref || github.ref_name, 'dependabot/github_actions/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -86,7 +89,11 @@ jobs:
     env:
       # Secret first, variable second: the `||` order is the only thing that
       # makes a secret win when both exist.
-      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN || vars.AWS_ROLE_ARN }}
+      # Always empty for Dependabot, so newly bumped packages never run with
+      # AWS credentials. Steps that need the role are skipped.
+      AWS_ROLE_ARN: >-
+        ${{ github.actor != 'dependabot[bot]' &&
+        (secrets.AWS_ROLE_ARN || vars.AWS_ROLE_ARN) || '' }}
     steps:
       # This job runs PR-authored code with AWS credentials and a write-scoped
       # token. Under pull_request_target that code could come from a fork, so
@@ -198,13 +205,13 @@ jobs:
       - name: AWS credentials not configured
         if: env.AWS_ROLE_ARN == ''
         env:
-          REQUIRE_AWS: ${{ inputs.require-aws }}
+          REQUIRE_AWS: ${{ inputs.require-aws && github.actor != 'dependabot[bot]' }}
         run: |
           if [ "$REQUIRE_AWS" = "true" ]; then
             echo "::error::No AWS_ROLE_ARN (secret or variable) — cannot synth/diff. Set one, or pass require-aws: false to skip the AWS checks deliberately." >&2
             exit 1
           fi
-          echo "::warning::AWS_ROLE_ARN not set and require-aws is false — skipping synth, diff, CDK Nag and Access Analyzer"
+          echo "::warning::No AWS role for this run (require-aws is false, or this is a Dependabot PR) — skipping synth, diff, CDK Nag and Access Analyzer"
 
       - name: Configure AWS credentials
         id: configure-aws-credentials

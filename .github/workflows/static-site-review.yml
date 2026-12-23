@@ -74,9 +74,12 @@ on:
 jobs:
   review:
     name: Lint, Test & Diff
-    # Skip Dependabot PRs (typically SHA-pin / lockfile bumps). A skipped
-    # required check is treated as passing by branch protection.
-    if: ${{ github.actor != 'dependabot[bot]' }}
+    # Skip only Dependabot's GitHub Actions bumps: they rewrite SHA pins and
+    # change nothing these checks cover. pip/npm bumps must run, because a
+    # skipped required check is treated as passing by branch protection.
+    if: >-
+      ${{ github.actor != 'dependabot[bot]' ||
+      !startsWith(github.head_ref || github.ref_name, 'dependabot/github_actions/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -91,7 +94,11 @@ jobs:
       # Secret first, variable second: the `||` order is the only thing that
       # makes a secret win when both exist. `vars` resolves against the
       # caller's repository (and its environment, since this job binds one).
-      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN || vars.AWS_ROLE_ARN }}
+      # Always empty for Dependabot, so newly bumped packages never run with
+      # AWS credentials. Steps that need the role are skipped.
+      AWS_ROLE_ARN: >-
+        ${{ github.actor != 'dependabot[bot]' &&
+        (secrets.AWS_ROLE_ARN || vars.AWS_ROLE_ARN) || '' }}
     steps:
       # This job runs PR-authored code with AWS credentials and a write-scoped
       # token. Under pull_request_target that code could come from a fork, so
@@ -193,12 +200,17 @@ jobs:
       # job env), so neither is `required:`. Fail here with a clear message
       # rather than inside configure-aws-credentials on an empty role.
       - name: Verify a role ARN is available
-        if: env.AWS_ROLE_ARN == ''
+        if: env.AWS_ROLE_ARN == '' && github.actor != 'dependabot[bot]'
         run: |
           echo "::error::No AWS_ROLE_ARN available. Set it as a secret or a variable on the calling repo (or its environment)." >&2
           exit 1
 
+      - name: AWS checks skipped (Dependabot)
+        if: github.actor == 'dependabot[bot]'
+        run: echo "::warning::Dependabot PR — skipping CDK synth and diff, which need AWS credentials"
+
       - name: Configure AWS credentials
+        if: env.AWS_ROLE_ARN != ''
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd  # v6.3.0
         with:
           role-to-assume: ${{ env.AWS_ROLE_ARN }}
@@ -209,6 +221,7 @@ jobs:
           aws-region: ${{ inputs.aws-region }}
 
       - name: CDK Synth
+        if: env.AWS_ROLE_ARN != ''
         working-directory: ${{ inputs.infra-dir }}
         env:
           ENABLE_LOGS: ${{ inputs.enable-ci-logs }}
@@ -221,6 +234,7 @@ jobs:
           fi
 
       - name: CDK Diff
+        if: env.AWS_ROLE_ARN != ''
         id: diff
         working-directory: ${{ inputs.infra-dir }}
         env:
@@ -239,7 +253,7 @@ jobs:
           fi
 
       - name: Comment diff on PR
-        if: github.event_name == 'pull_request'
+        if: env.AWS_ROLE_ARN != '' && github.event_name == 'pull_request'
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3  # v9.0.0
         env:
           DIFF_FILE: ${{ runner.temp }}/cdk-diff.txt
@@ -289,7 +303,7 @@ jobs:
           log-dir: ${{ runner.temp }}/ci-logs
 
       - name: Ship CI logs
-        if: always() && inputs.enable-ci-logs
+        if: always() && inputs.enable-ci-logs && env.AWS_ROLE_ARN != ''
         uses: Specter099/.github/.github/actions/ship-logs@main
         with:
           log-dir: ${{ runner.temp }}/ci-logs

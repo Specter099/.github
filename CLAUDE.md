@@ -89,7 +89,7 @@ All workflows use `workflow_call` triggers — caller repos reference them with 
 - `push: [main]` is reserved for deploy workflows (and scheduled backups).
 - A caller workflow must never trigger on both `pull_request` and `push: [main]` — that double-runs the same checks at merge. Merge protection covers main-branch correctness; PR checks are the gate.
 - Add `paths-ignore: ['**/*.md', 'docs/**', 'LICENSE']` on every PR-triggered check so docs-only PRs skip CI. Reusable `workflow_call` targets cannot filter paths; this has to live on the caller.
-- Check workflows skip Dependabot PRs (`if: ${{ github.actor != 'dependabot[bot]' }}` on the job). The shared reusable workflows already do this; a skipped required check is treated as passing.
+- `cdk-review`, `static-site-review` and `python-ci` run on Dependabot's dependency bumps, without the AWS role, and skip only its `dependabot/github_actions/` branches. Never widen that skip: a skipped required check is treated as passing. The other check workflows skip all Dependabot PRs.
 
 **PR diff commenting:** `cdk-review` and `static-site-review` post CDK diff output as a PR comment, updating in place on re-runs.
 

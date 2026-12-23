@@ -116,10 +116,13 @@ on:
 jobs:
   ci:
     name: "Lint, Secrets & Test (py${{ matrix.python-version }})"
-    # Skip Dependabot PRs. A skipped required check is treated as passing
-    # by branch protection. The group key includes the matrix version so
-    # legs don't cancel each other.
-    if: ${{ github.actor != 'dependabot[bot]' }}
+    # Skip only Dependabot's GitHub Actions bumps: they rewrite SHA pins and
+    # change nothing these checks cover. pip/npm bumps must run, because a
+    # skipped required check is treated as passing by branch protection.
+    # The group key includes the matrix version so legs don't cancel each other.
+    if: >-
+      ${{ github.actor != 'dependabot[bot]' ||
+      !startsWith(github.head_ref || github.ref_name, 'dependabot/github_actions/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     concurrency:
@@ -135,7 +138,11 @@ jobs:
       # accessible by integration").
       pull-requests: read
     env:
-      AWS_ROLE_ARN: ${{ secrets.AWS_ROLE_ARN || vars.AWS_ROLE_ARN }}
+      # Always empty for Dependabot, so newly bumped packages never run with
+      # AWS credentials. Steps that need the role are skipped.
+      AWS_ROLE_ARN: >-
+        ${{ github.actor != 'dependabot[bot]' &&
+        (secrets.AWS_ROLE_ARN || vars.AWS_ROLE_ARN) || '' }}
     strategy:
       fail-fast: false
       matrix:
