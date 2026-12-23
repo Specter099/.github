@@ -76,7 +76,7 @@ jobs:
     if: >-
       ${{ github.actor != 'dependabot[bot]' &&
       github.event.pull_request.user.login != 'dependabot[bot]' &&
-      !startsWith(github.head_ref || github.ref_name, 'dependabot/') }}
+      (github.event_name == 'pull_request' || !startsWith(github.ref_name, 'dependabot/')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -348,14 +348,16 @@ jobs:
 
   # Dependency bumps get the checks that need no credentials. Keep this job
   # free of id-token, secrets and `environment`: it runs unreviewed packages.
-  # GitHub Actions bumps are skipped; they only rewrite SHA pins.
+  # GitHub Actions bumps are skipped; they only rewrite SHA pins. That skip
+  # needs Dependabot as the author: a branch name alone must never skip CI.
   dependabot:
     name: "Dependabot: Lint & Test"
     if: >-
       ${{ (github.actor == 'dependabot[bot]' ||
       github.event.pull_request.user.login == 'dependabot[bot]' ||
-      startsWith(github.head_ref || github.ref_name, 'dependabot/')) &&
-      !startsWith(github.head_ref || github.ref_name, 'dependabot/github_actions/') }}
+      (github.event_name != 'pull_request' && startsWith(github.ref_name, 'dependabot/'))) &&
+      !((github.actor == 'dependabot[bot]' || github.event.pull_request.user.login == 'dependabot[bot]') &&
+      startsWith(github.head_ref || github.ref_name, 'dependabot/github_actions/')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:

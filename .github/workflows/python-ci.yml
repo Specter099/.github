@@ -124,7 +124,7 @@ jobs:
     if: >-
       ${{ github.actor != 'dependabot[bot]' &&
       github.event.pull_request.user.login != 'dependabot[bot]' &&
-      !startsWith(github.head_ref || github.ref_name, 'dependabot/') }}
+      (github.event_name == 'pull_request' || !startsWith(github.ref_name, 'dependabot/')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     concurrency:
@@ -325,14 +325,16 @@ jobs:
 
   # Dependency bumps get the checks that need no credentials. Keep this job
   # free of id-token, secrets and `environment`: it runs unreviewed packages.
-  # GitHub Actions bumps are skipped; they only rewrite SHA pins.
+  # GitHub Actions bumps are skipped; they only rewrite SHA pins. That skip
+  # needs Dependabot as the author: a branch name alone must never skip CI.
   dependabot:
     name: "Dependabot: Lint & Test (py${{ matrix.python-version }})"
     if: >-
       ${{ (github.actor == 'dependabot[bot]' ||
       github.event.pull_request.user.login == 'dependabot[bot]' ||
-      startsWith(github.head_ref || github.ref_name, 'dependabot/')) &&
-      !startsWith(github.head_ref || github.ref_name, 'dependabot/github_actions/') }}
+      (github.event_name != 'pull_request' && startsWith(github.ref_name, 'dependabot/'))) &&
+      !((github.actor == 'dependabot[bot]' || github.event.pull_request.user.login == 'dependabot[bot]') &&
+      startsWith(github.head_ref || github.ref_name, 'dependabot/github_actions/')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     concurrency:
@@ -426,3 +428,31 @@ jobs:
           pytest "$TESTS_DIR" -v "$COV_ARG" \
             --cov-report=term-missing \
             --cov-fail-under="$COV_THRESHOLD"
+
+  # Dependabot adds no secrets, but a person pushing to its branch could.
+  # Installs nothing from the PR, so the token never meets a bumped package.
+  dependabot-secrets:
+    name: "Dependabot: Secrets scan"
+    if: >-
+      ${{ github.actor != 'dependabot[bot]' &&
+      (github.event.pull_request.user.login == 'dependabot[bot]' ||
+      (github.event_name != 'pull_request' && startsWith(github.ref_name, 'dependabot/'))) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: python-ci-dependabot-secrets-${{ github.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # full history required by gitleaks
+          persist-credentials: false
+
+      - name: Secrets scan (gitleaks)
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e  # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
