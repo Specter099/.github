@@ -47,6 +47,13 @@ SCENARIOS = {
         ACTIONS,
         {"main"},
     ),
+    "dependabot pushes to person's PR": (
+        "pull_request",
+        BOT,
+        "me",
+        ACTIONS,
+        {"dependabot", "dependabot-secrets"},
+    ),
     "push by person": ("push", "me", "", "main", {"main"}),
     "push by dependabot": ("push", BOT, "", PIP, {"dependabot"}),
     "person pushes to bot branch": (
