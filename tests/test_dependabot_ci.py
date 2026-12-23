@@ -37,7 +37,7 @@ SCENARIOS = {
         "me",
         BOT,
         ACTIONS,
-        {"dependabot-secrets"},
+        {"dependabot", "dependabot-secrets"},
     ),
     "person copies pip branch name": ("pull_request", "me", "me", PIP, {"main"}),
     "person copies actions branch name": (

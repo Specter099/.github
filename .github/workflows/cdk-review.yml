@@ -349,14 +349,14 @@ jobs:
   # Dependency bumps get the checks that need no credentials. Keep this job
   # free of id-token, secrets and `environment`: it runs unreviewed packages.
   # GitHub Actions bumps are skipped; they only rewrite SHA pins. That skip
-  # needs Dependabot as the author: a branch name alone must never skip CI.
+  # needs Dependabot as the last pusher: code from a person is always tested.
   dependabot:
     name: "Dependabot: Lint & Test"
     if: >-
       ${{ (github.actor == 'dependabot[bot]' ||
       github.event.pull_request.user.login == 'dependabot[bot]' ||
       (github.event_name != 'pull_request' && startsWith(github.ref_name, 'dependabot/'))) &&
-      !((github.actor == 'dependabot[bot]' || github.event.pull_request.user.login == 'dependabot[bot]') &&
+      !(github.actor == 'dependabot[bot]' &&
       startsWith(github.head_ref || github.ref_name, 'dependabot/github_actions/')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
