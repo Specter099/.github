@@ -6,57 +6,49 @@ import pytest
 import yaml
 
 WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
-CODE_CHECKS = {
+MAIN_JOBS = {
     "python-ci.yml": "ci",
     "cdk-review.yml": "review",
     "static-site-review.yml": "review",
 }
-AWS_MARKERS = (
-    "aws-actions/configure-aws-credentials",
-    "actions/access-analyzer",
-    "actions/ship-logs",
-    "cdk synth",
-    "cdk diff",
-)
+BRANCH = "github.head_ref || github.ref_name"
 
 
-def load_job(filename):
-    doc = yaml.safe_load((WORKFLOWS / filename).read_text())
-    return doc["jobs"][CODE_CHECKS[filename]]
+def load_jobs(filename):
+    return yaml.safe_load((WORKFLOWS / filename).read_text())["jobs"]
 
 
-@pytest.mark.parametrize("filename", CODE_CHECKS)
-def test_only_github_actions_bumps_are_skipped(filename):
-    assert load_job(filename)["if"] == (
-        "${{ github.actor != 'dependabot[bot]' || "
-        "!startsWith(github.head_ref || github.ref_name, "
-        "'dependabot/github_actions/') }}"
-    )
-
-
-@pytest.mark.parametrize("filename", CODE_CHECKS)
-def test_dependabot_never_gets_the_aws_role(filename):
-    job = load_job(filename)
-    assert job["env"]["AWS_ROLE_ARN"] == (
+@pytest.mark.parametrize("filename", MAIN_JOBS)
+def test_job_with_oidc_never_runs_for_dependabot(filename):
+    job = load_jobs(filename)[MAIN_JOBS[filename]]
+    assert job["permissions"]["id-token"] == "write"
+    assert job["if"] == (
         "${{ github.actor != 'dependabot[bot]' && "
-        "(secrets.AWS_ROLE_ARN || vars.AWS_ROLE_ARN) || '' }}"
+        "github.event.pull_request.user.login != 'dependabot[bot]' && "
+        f"!startsWith({BRANCH}, 'dependabot/') }}}}"
     )
-    # Nothing may bypass the guarded value by reading the source directly.
-    assert "AWS_ROLE_ARN" not in str(
-        [s.get("with", {}).get("role-to-assume", "") for s in job["steps"]]
-    ).replace("env.AWS_ROLE_ARN", "")
 
 
-@pytest.mark.parametrize("filename", CODE_CHECKS)
-def test_steps_that_need_aws_are_skipped_without_a_role(filename):
-    hits = 0
-    for step in load_job(filename)["steps"]:
-        text = f"{step.get('uses', '')} {step.get('run', '')}"
-        if any(marker in text for marker in AWS_MARKERS):
-            hits += 1
-            cond = str(step.get("if", ""))
-            assert (
-                "env.AWS_ROLE_ARN != ''" in cond
-                or "steps.configure-aws-credentials.outcome == 'success'" in cond
-            ), step["name"]
-    assert hits
+@pytest.mark.parametrize("filename", MAIN_JOBS)
+def test_dependabot_job_skips_only_github_actions_bumps(filename):
+    assert load_jobs(filename)["dependabot"]["if"] == (
+        "${{ (github.actor == 'dependabot[bot]' || "
+        "github.event.pull_request.user.login == 'dependabot[bot]' || "
+        f"startsWith({BRANCH}, 'dependabot/')) && "
+        f"!startsWith({BRANCH}, 'dependabot/github_actions/') }}}}"
+    )
+
+
+@pytest.mark.parametrize("filename", MAIN_JOBS)
+def test_dependabot_job_has_no_credentials(filename):
+    job = load_jobs(filename)["dependabot"]
+    assert job["permissions"] == {"contents": "read"}
+    assert "environment" not in job
+    text = str(job)
+    for banned in ("secrets.", "AWS_ROLE_ARN", "configure-aws-credentials"):
+        assert banned not in text
+
+
+@pytest.mark.parametrize("filename", MAIN_JOBS)
+def test_no_other_job_can_run_unguarded(filename):
+    assert set(load_jobs(filename)) == {MAIN_JOBS[filename], "dependabot"}

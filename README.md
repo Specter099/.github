@@ -25,7 +25,7 @@ Reusable workflows and composite actions for CDK projects.
 
 ## Saving CI minutes
 
-`cdk-review`, `static-site-review` and `python-ci` run on Dependabot's dependency bumps (pip, npm and so on) and skip only its GitHub Actions bumps (`dependabot/github_actions/` branches), which change SHA pins and no application code. Dependabot runs never get the AWS role, so synth, diff, CDK Nag and Access Analyzer are skipped for them, even with `require-aws: true`: check those before merging a CDK bump. `gitleaks`, `validate-bucket-names` and `access-analyzer-check` skip every Dependabot PR.
+`cdk-review`, `static-site-review` and `python-ci` run on Dependabot's dependency bumps (pip, npm and so on) and skip only its GitHub Actions bumps (`dependabot/github_actions/` branches), which change SHA pins and no application code. Those run in a separate `dependabot` job with a read-only token and no AWS access, so synth, diff, CDK Nag and Access Analyzer do not run: check those before merging a CDK bump. If a repo requires the normal check, also require the `Dependabot: …` one, because the normal check counts as passing when skipped. `gitleaks`, `validate-bucket-names` and `access-analyzer-check` skip every Dependabot PR.
 
 A skipped required status check is treated as passing, so a skipped PR looks the same as a tested one. Deploy and backup workflows are not skipped — those run after merge.
 
