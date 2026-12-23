@@ -116,10 +116,15 @@ on:
 jobs:
   ci:
     name: "Lint, Secrets & Test (py${{ matrix.python-version }})"
-    # Skip Dependabot PRs. A skipped required check is treated as passing
-    # by branch protection. The group key includes the matrix version so
-    # legs don't cancel each other.
-    if: ${{ github.actor != 'dependabot[bot]' }}
+    # The concurrency group includes the matrix version so legs don't cancel
+    # each other.
+    # Never run for Dependabot, whoever pushed last: this job can mint an OIDC
+    # token, and a bumped package must not reach it. The `dependabot` job below
+    # tests those PRs with a read-only token instead.
+    if: >-
+      ${{ github.actor != 'dependabot[bot]' &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      (github.event_name == 'pull_request' || !startsWith(github.ref_name, 'dependabot/')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     concurrency:
@@ -317,3 +322,141 @@ jobs:
           # Matrix legs share a run ID; without this they overwrite each other.
           key-suffix: py${{ matrix.python-version }}
           aws-region: ${{ inputs.aws-region }}
+
+  # Dependency bumps get the checks that need no credentials. Keep this job
+  # free of id-token, secrets and `environment`: it runs unreviewed packages.
+  # GitHub Actions bumps are skipped; they only rewrite SHA pins. That skip
+  # needs Dependabot as both author and last pusher, so a person's PR or push
+  # is always tested.
+  dependabot:
+    name: "Dependabot: Lint & Test (py${{ matrix.python-version }})"
+    if: >-
+      ${{ (github.actor == 'dependabot[bot]' ||
+      github.event.pull_request.user.login == 'dependabot[bot]' ||
+      (github.event_name != 'pull_request' && startsWith(github.ref_name, 'dependabot/'))) &&
+      !(github.actor == 'dependabot[bot]' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.user.login == 'dependabot[bot]') &&
+      startsWith(github.head_ref || github.ref_name, 'dependabot/github_actions/')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    concurrency:
+      group: python-ci-dependabot-${{ github.ref }}-${{ matrix.python-version }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ${{ fromJson(inputs.python-versions) }}
+    steps:
+      - name: Refuse pull_request_target
+        if: github.event_name == 'pull_request_target'
+        run: |
+          echo "::error::This workflow must not be called from a pull_request_target trigger. Use pull_request." >&2
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: ${{ inputs.requirements-path }}
+
+      # set -f and unquoted variables: word-split, never glob or re-parse.
+      - name: Install dev dependencies
+        env:
+          INSTALL_COMMAND: ${{ inputs.install-command }}
+          REQUIREMENTS_PATH: ${{ inputs.requirements-path }}
+        run: |
+          pip install --upgrade pip
+          if [ -n "$INSTALL_COMMAND" ]; then
+            set -f
+            $INSTALL_COMMAND
+          else
+            pip install -r "$REQUIREMENTS_PATH"
+          fi
+
+      - name: Lint and format check (ruff)
+        env:
+          LINT_PATHS: ${{ inputs.lint-paths }}
+        run: |
+          set -f
+          ruff check $LINT_PATHS
+          ruff format --check $LINT_PATHS
+
+      - name: Type check (mypy)
+        if: ${{ inputs.mypy-command != '' }}
+        env:
+          MYPY_COMMAND: ${{ inputs.mypy-command }}
+        run: |
+          set -f
+          $MYPY_COMMAND
+
+      - name: Dependency audit (pip-audit)
+        if: ${{ inputs.pip-audit }}
+        env:
+          PIP_AUDIT_ARGS: ${{ inputs.pip-audit-args }}
+        run: |
+          pip install pip-audit==2.10.1
+          set -f
+          pip-audit $PIP_AUDIT_ARGS
+
+      - name: SAST scan (bandit)
+        if: ${{ inputs.bandit }}
+        run: |
+          pip install bandit==1.9.4
+          bandit -r . -ll --exclude .venv,cdk.out
+
+      - name: Unit tests (pytest)
+        if: ${{ !inputs.coverage }}
+        env:
+          TESTS_DIR: ${{ inputs.tests-dir }}
+        run: pytest "$TESTS_DIR" -v
+
+      - name: Unit tests with coverage (pytest-cov)
+        if: ${{ inputs.coverage }}
+        env:
+          TESTS_DIR: ${{ inputs.tests-dir }}
+          COV_THRESHOLD: ${{ inputs.coverage-threshold }}
+          COV_SOURCE: ${{ inputs.coverage-source }}
+        run: |
+          pip install pytest-cov==7.1.0
+          COV_ARG="--cov"
+          if [ -n "$COV_SOURCE" ]; then COV_ARG="--cov=$COV_SOURCE"; fi
+          pytest "$TESTS_DIR" -v "$COV_ARG" \
+            --cov-report=term-missing \
+            --cov-fail-under="$COV_THRESHOLD"
+
+  # Dependabot adds no secrets, but a person pushing to its branch could.
+  # Installs nothing from the PR, so the token never meets a bumped package.
+  dependabot-secrets:
+    name: "Dependabot: Secrets scan"
+    if: >-
+      ${{ (github.actor != 'dependabot[bot]' &&
+      (github.event.pull_request.user.login == 'dependabot[bot]' ||
+      (github.event_name != 'pull_request' && startsWith(github.ref_name, 'dependabot/')))) ||
+      (github.actor == 'dependabot[bot]' && github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login != 'dependabot[bot]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: python-ci-dependabot-secrets-${{ github.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # full history required by gitleaks
+          persist-credentials: false
+
+      - name: Secrets scan (gitleaks)
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e  # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}

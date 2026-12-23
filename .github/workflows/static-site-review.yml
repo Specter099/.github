@@ -74,9 +74,13 @@ on:
 jobs:
   review:
     name: Lint, Test & Diff
-    # Skip Dependabot PRs (typically SHA-pin / lockfile bumps). A skipped
-    # required check is treated as passing by branch protection.
-    if: ${{ github.actor != 'dependabot[bot]' }}
+    # Never run for Dependabot, whoever pushed last: this job can mint an OIDC
+    # token, and a bumped package must not reach it. The `dependabot` job below
+    # tests those PRs with a read-only token instead.
+    if: >-
+      ${{ github.actor != 'dependabot[bot]' &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      (github.event_name == 'pull_request' || !startsWith(github.ref_name, 'dependabot/')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -297,3 +301,68 @@ jobs:
           s3-bucket: ${{ inputs.ci-log-s3-bucket != '' && inputs.ci-log-s3-bucket || vars.CI_LOGS_BUCKET }}
           cloudwatch-log-group: ${{ inputs.ci-log-cloudwatch-group != '' && inputs.ci-log-cloudwatch-group || vars.CI_LOGS_LOG_GROUP }}
           aws-region: ${{ inputs.aws-region }}
+
+  # Dependency bumps get the checks that need no credentials. Keep this job
+  # free of id-token, secrets and `environment`: it runs unreviewed packages.
+  # GitHub Actions bumps are skipped; they only rewrite SHA pins. That skip
+  # needs Dependabot as both author and last pusher, so a person's PR or push
+  # is always tested.
+  dependabot:
+    name: "Dependabot: Lint & Test"
+    if: >-
+      ${{ (github.actor == 'dependabot[bot]' ||
+      github.event.pull_request.user.login == 'dependabot[bot]' ||
+      (github.event_name != 'pull_request' && startsWith(github.ref_name, 'dependabot/'))) &&
+      !(github.actor == 'dependabot[bot]' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.user.login == 'dependabot[bot]') &&
+      startsWith(github.head_ref || github.ref_name, 'dependabot/github_actions/')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: static-site-review-dependabot-${{ github.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+    steps:
+      - name: Refuse pull_request_target
+        if: github.event_name == 'pull_request_target'
+        run: |
+          echo "::error::This workflow must not be called from a pull_request_target trigger. Use pull_request." >&2
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup CDK
+        uses: Specter099/.github/.github/actions/setup-cdk@0376e4c15cd7a98de5584cfff9d1681e5074c762  # main, 2026-12-23
+        with:
+          cdk-version: ${{ inputs.cdk-version != '' && inputs.cdk-version || vars.CDK_CLI_VERSION }}
+          node-version-file: ${{ inputs.node-version-file }}
+          requirements-path: ${{ inputs.infra-dir }}/requirements.txt
+
+      - name: Install, lint and build frontend
+        env:
+          FRONTEND_DIR: ${{ inputs.frontend-dir }}
+        run: |
+          npm ci --prefix "$FRONTEND_DIR"
+          npm run lint --prefix "$FRONTEND_DIR"
+          npm run build --prefix "$FRONTEND_DIR"
+
+      - name: Test frontend (Vitest)
+        if: ${{ !inputs.skip-frontend-tests }}
+        env:
+          FRONTEND_DIR: ${{ inputs.frontend-dir }}
+        run: npm run test --prefix "$FRONTEND_DIR"
+
+      - name: Test infra and audit dependencies
+        env:
+          INFRA_DIR: ${{ inputs.infra-dir }}
+        run: |
+          pip install -r "$INFRA_DIR/requirements-dev.txt"
+          pytest "$INFRA_DIR/tests/" -v
+          pip install pip-audit==2.10.1
+          pip-audit -r "$INFRA_DIR/requirements.txt"
+
+      - name: Note what was not checked
+        run: echo "::warning::Dependabot PR — CDK synth and diff did not run"

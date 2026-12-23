@@ -10,6 +10,8 @@ Recommendations below are implemented in the accompanying PR unless marked as re
 
 ## Why Dependabot CI is waste
 
+> **Superseded 2026-12-23.** Callers now also get pip and npm bumps, which this section did not account for. `cdk-review`, `static-site-review` and `python-ci` run on those and skip only GitHub Actions bumps.
+
 Dependabot in this org is configured for `github-actions` (weekly, grouped). Those PRs almost always rewrite SHA pins in workflow YAML. They do not change application code, CDK constructs, or CloudFormation.
 
 Running `cdk-review` / `python-ci` / Access Analyzer on that class of PR still:

@@ -70,9 +70,13 @@ on:
 jobs:
   review:
     name: Synth & Diff
-    # Skip Dependabot PRs (typically SHA-pin bumps). A skipped required
-    # check is treated as passing by branch protection.
-    if: ${{ github.actor != 'dependabot[bot]' }}
+    # Never run for Dependabot, whoever pushed last: this job can mint an OIDC
+    # token, and a bumped package must not reach it. The `dependabot` job below
+    # tests those PRs with a read-only token instead.
+    if: >-
+      ${{ github.actor != 'dependabot[bot]' &&
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      (github.event_name == 'pull_request' || !startsWith(github.ref_name, 'dependabot/')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -341,3 +345,82 @@ jobs:
       - name: Skip CI log shipping (no AWS credentials)
         if: always() && inputs.enable-ci-logs && steps.configure-aws-credentials.outcome != 'success'
         run: echo "::notice::Skipping CI log shipping — no working AWS credentials for this run (secret unset or OIDC assume-role failed)."
+
+  # Dependency bumps get the checks that need no credentials. Keep this job
+  # free of id-token, secrets and `environment`: it runs unreviewed packages.
+  # GitHub Actions bumps are skipped; they only rewrite SHA pins. That skip
+  # needs Dependabot as both author and last pusher, so a person's PR or push
+  # is always tested.
+  dependabot:
+    name: "Dependabot: Lint & Test"
+    if: >-
+      ${{ (github.actor == 'dependabot[bot]' ||
+      github.event.pull_request.user.login == 'dependabot[bot]' ||
+      (github.event_name != 'pull_request' && startsWith(github.ref_name, 'dependabot/'))) &&
+      !(github.actor == 'dependabot[bot]' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.user.login == 'dependabot[bot]') &&
+      startsWith(github.head_ref || github.ref_name, 'dependabot/github_actions/')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: cdk-review-dependabot-${{ github.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+    steps:
+      - name: Refuse pull_request_target
+        if: github.event_name == 'pull_request_target'
+        run: |
+          echo "::error::This workflow must not be called from a pull_request_target trigger. Use pull_request." >&2
+          exit 1
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup CDK
+        uses: Specter099/.github/.github/actions/setup-cdk@0376e4c15cd7a98de5584cfff9d1681e5074c762  # main, 2026-12-23
+        with:
+          cdk-version: ${{ inputs.cdk-version != '' && inputs.cdk-version || vars.CDK_CLI_VERSION }}
+
+      - name: Install dev dependencies
+        run: |
+          if [ -f requirements-dev.txt ]; then
+            pip install -r requirements-dev.txt
+          fi
+
+      - name: Lint (ruff)
+        if: hashFiles('requirements-dev.txt') != ''
+        run: |
+          if command -v ruff &> /dev/null; then
+            ruff check .
+          else
+            echo "::notice::ruff not installed — skipping lint"
+          fi
+
+      - name: SAST scan (bandit)
+        run: |
+          pip install bandit==1.9.4
+          bandit -r . -ll --exclude ./.venv,./cdk.out,./lambda_layer
+
+      - name: Unit tests
+        if: hashFiles('tests/**') != ''
+        run: |
+          if ! command -v pytest &> /dev/null; then
+            echo "::notice::pytest not installed — skipping tests"
+            exit 0
+          fi
+          rc=0
+          pytest tests/ -v || rc=$?
+          # 5 means no tests were collected.
+          if [ "$rc" -ne 0 ] && [ "$rc" -ne 5 ]; then
+            exit "$rc"
+          fi
+
+      - name: Dependency audit
+        run: |
+          pip install pip-audit==2.10.1
+          pip-audit -r requirements.txt
+
+      - name: Note what was not checked
+        run: echo "::warning::Dependabot PR — synth, diff, CDK Nag and Access Analyzer did not run"
