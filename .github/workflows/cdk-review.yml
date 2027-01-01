@@ -263,7 +263,6 @@ jobs:
 
       - name: CDK Diff
         if: env.AWS_ROLE_ARN != ''
-        id: diff
         env:
           ENABLE_LOGS: ${{ inputs.enable-ci-logs }}
         run: |
