@@ -703,7 +703,7 @@ def test_wf013_ignores_review_workflows(tmp_path):
 # --- infrastructure -----------------------------------------------------
 
 
-def test_quoted_and_bare_on_key_both_parse(tmp_path):
+def test_quoted_and_bare_on_key_both_parse():
     """PyYAML turns a bare `on:` into the boolean True — both spellings, which
     this repo mixes, must resolve to the same trigger block."""
     bare = ci.triggers({True: {"workflow_call": None}})

@@ -201,7 +201,7 @@ class TestScanTemplates:
 # main — exit codes
 # ---------------------------------------------------------------------------
 class TestMain:
-    def test_exit_zero_when_all_valid(self, tmp_path, monkeypatch, capsys):
+    def test_exit_zero_when_all_valid(self, tmp_path, monkeypatch):
         (tmp_path / "good.py").write_text(
             'B(bucket_name="logs-123456789012-us-east-1-an")\n'
         )
