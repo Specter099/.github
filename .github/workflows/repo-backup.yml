@@ -85,7 +85,6 @@ jobs:
           fi
           DATE=$(date -u +%Y-%m-%d)
           FILENAME="${REPO_NAME}-${DATE}-${SHA:0:7}.zip"
-          echo "prefix=$PREFIX" >> "$GITHUB_OUTPUT"
           echo "filename=$FILENAME" >> "$GITHUB_OUTPUT"
           echo "s3-key=${PREFIX}/${FILENAME}" >> "$GITHUB_OUTPUT"
 

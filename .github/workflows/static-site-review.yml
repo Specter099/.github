@@ -225,7 +225,6 @@ jobs:
           fi
 
       - name: CDK Diff
-        id: diff
         working-directory: ${{ inputs.infra-dir }}
         env:
           ENABLE_LOGS: ${{ inputs.enable-ci-logs }}
